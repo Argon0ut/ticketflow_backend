@@ -22,6 +22,7 @@ and check-ins correct when many people act at the same moment.
 - [API overview](#api-overview)
 - [How it works](#how-it-works)
 - [MVP scope](#mvp-scope)
+- [Running on macOS without Docker](#running-on-macos-without-docker)
 - [Troubleshooting](#troubleshooting)
 
 ## Features
@@ -135,7 +136,7 @@ cp .env.example .env
 docker compose up -d postgres redis mailpit
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --port 8010
-uv run celery -A app.workers.celery_app worker --loglevel=info   # second terminal; sends emails
+uv run celery -A app.workers.celery_app worker --loglevel=info   # second terminal; sends emails (macOS: add --pool=solo)
 uv run python -m app.cli seed
 ```
 
@@ -185,6 +186,7 @@ the connection settings inside containers.
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | Mailpit | Outgoing mail |
 | `STORAGE_BACKEND` | `local` | `local` (served at `/media`) or `s3` with the `S3_*` variables |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_ATTEMPTS`, `RATE_LIMIT_WINDOW_SECONDS` | `true`, `10`, `300` | Login/registration/reset throttling |
+| `PDF_FONT_PATH`, `PDF_FONT_BOLD_PATH` | DejaVu Sans under `/usr/share/fonts/truetype/dejavu/` | Cyrillic-capable font for PDF tickets; see [macOS](#running-on-macos-without-docker) |
 
 Host ports for Docker: `API_PORT` (8010), `POSTGRES_PORT` (5440), `REDIS_PORT` (6390),
 `MAILPIT_UI_PORT` (8025), `MAILPIT_SMTP_PORT` (1025).
@@ -269,8 +271,49 @@ requests send `Authorization: Bearer <access_token>`. Errors always look like
   pullable, so for S3 set `STORAGE_BACKEND=s3` and the `S3_*` variables for any S3-compatible
   provider.
 
+## Running on macOS without Docker
+
+Local development also works with Homebrew services instead of containers. Two things differ from
+the Docker setup:
+
+- **PDF fonts.** PDF tickets need a font with Cyrillic and Kazakh letters. The defaults point at
+  the Linux DejaVu path that the Dockerfile installs. On macOS that file does not exist, the
+  renderer falls back to Helvetica, and every Cyrillic character prints as a black box. Install
+  DejaVu and point the settings at it:
+
+  ```bash
+  brew install --cask font-dejavu
+  echo "PDF_FONT_PATH=$HOME/Library/Fonts/DejaVuSans.ttf" >> .env
+  echo "PDF_FONT_BOLD_PATH=$HOME/Library/Fonts/DejaVuSans-Bold.ttf" >> .env
+  ```
+
+  Restart both the API (ticket and order PDF downloads) and the worker (emailed PDFs).
+- **Celery worker.** The default `prefork` pool crashes on macOS with
+  `ValueError: not enough values to unpack (expected 3, got 0)`, so no emails are sent. Use the
+  solo pool:
+
+  ```bash
+  uv run celery -A app.workers.celery_app worker --loglevel=info --pool=solo
+  ```
+
+Infrastructure from Homebrew (`brew install postgresql redis mailpit`), matching `.env`:
+
+```bash
+createdb biletflow && createdb biletflow_test
+redis-server --port 6390
+mailpit --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025
+# .env: DATABASE_URL=postgresql+psycopg://localhost:5432/biletflow, SMTP_HOST=127.0.0.1
+TEST_DATABASE_URL=postgresql+psycopg://localhost:5432/biletflow_test uv run pytest
+```
+
+`test_campaign_link_and_qr` expects the default `WEB_BASE_URL=http://localhost:3000`. If `.env`
+sets another value (for example a LAN address for phone testing), run the tests with
+`WEB_BASE_URL=http://localhost:3000`.
+
 ## Troubleshooting
 
+- **Cyrillic shows as black boxes in PDF tickets:** the PDF font was not found; see
+  [Running on macOS without Docker](#running-on-macos-without-docker).
 - **Port already in use:** change `API_PORT`, `POSTGRES_PORT` etc. in `.env` and run
   `docker compose up -d` again.
 - **No emails in Mailpit:** check `docker compose logs worker`; the worker must be healthy.
