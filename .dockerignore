@@ -1,16 +1,8 @@
-# Files
-.dockerignore
-.editorconfig
-.gitignore
-.env.*
-Dockerfile
-Makefile
-LICENSE
-**/*.md
-**/*_test.go
-*.out
-
-# Folders
-.git/
-.github/
-build/
+.git
+.idea
+.venv
+.env
+__pycache__
+.pytest_cache
+.ruff_cache
+media
