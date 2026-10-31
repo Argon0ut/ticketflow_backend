@@ -1,12 +1,22 @@
 # macOS
 **/.DS_Store
 
-# Dev build
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
 build/
-tmp/
 
-# Test
-*.out
+# IDE
+.idea/
 
 # Environment variables
 .env
+
+# Local uploads
+media/
