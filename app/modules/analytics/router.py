@@ -23,7 +23,11 @@ from app.models import (
     Order,
     OrderItem,
     OrderStatus,
+    Payment,
+    PaymentKind,
+    PaymentStatus,
     PromoCampaign,
+    Refund,
     Ticket,
     TicketStatus,
     TicketType,
@@ -68,11 +72,17 @@ class Attendance(BaseModel):
 
 
 class Revenue(BaseModel):
+    """Sales of confirmed and later-refunded orders (SRS 4.6). All payments are simulated."""
+
     currency: str = "KZT"
     gross_sales: int
     discounts: int
     refunds: int
     net_revenue: int
+    # Payment-processing charges, deducted from the payout (SRS 3.3).
+    processing_fees: int
+    estimated_payout: int
+    simulated: bool = True
 
 
 class EventAnalyticsOut(BaseModel):
@@ -166,7 +176,10 @@ def event_analytics(
     sold = sum(t.sold for t in by_type)
     checked_in = sum(t.checked_in for t in by_type)
 
-    order_filter = [Order.event_id == event.id, Order.status == OrderStatus.CONFIRMED]
+    order_filter = [
+        Order.event_id == event.id,
+        Order.status.in_((OrderStatus.CONFIRMED, OrderStatus.REFUNDED)),
+    ]
     if start:
         order_filter.append(Order.created_at >= start)
     if end:
@@ -181,6 +194,18 @@ def event_analytics(
             func.coalesce(func.sum(Order.discount_total), 0),
         ).where(*order_filter)
     ).one()
+    sold_orders = select(Order.id).where(*order_filter)
+    refunds = db.scalar(
+        select(func.coalesce(func.sum(Refund.amount), 0)).where(Refund.order_id.in_(sold_orders))
+    )
+    processing_fees = db.scalar(
+        select(func.coalesce(func.sum(Payment.processing_fee), 0)).where(
+            Payment.order_id.in_(sold_orders),
+            Payment.kind == PaymentKind.ORDER,
+            Payment.status == PaymentStatus.SUCCEEDED,
+        )
+    )
+    net_revenue = gross - discounts - refunds
 
     day = func.date(func.timezone(event.timezone, Order.created_at))
     sales_over_time = [
@@ -218,8 +243,6 @@ def event_analytics(
             )
         )
 
-    # Payments are not part of the MVP, so there are no refunds yet.
-    refunds = 0
     return EventAnalyticsOut(
         event_id=event.id,
         capacity=capacity,
@@ -230,7 +253,9 @@ def event_analytics(
             gross_sales=gross,
             discounts=discounts,
             refunds=refunds,
-            net_revenue=gross - discounts - refunds,
+            net_revenue=net_revenue,
+            processing_fees=processing_fees,
+            estimated_payout=net_revenue - processing_fees,
         ),
         sales_over_time=sales_over_time,
         by_ticket_type=by_type,

@@ -22,7 +22,11 @@ from app.models import (
     EventStatus,
     Order,
     OrderStatus,
+    PaidSalesActivation,
+    Payment,
+    PaymentStatus,
     PromoCampaign,
+    Refund,
     ReportStatus,
     Role,
     SupportCase,
@@ -95,6 +99,9 @@ class OverviewOut(BaseModel):
     tickets_issued: int
     open_reports: int
     escalated_cases: int
+    paid_sales_active: int
+    payments_failed: int
+    refunds: int
 
 
 def _admin_user(db: DB, user: User) -> AdminUserOut:
@@ -145,6 +152,13 @@ def overview(_: AdminUser, db: DB) -> OverviewOut:
         escalated_cases=_count(
             db, SupportCase.escalated.is_(True), SupportCase.status != CaseStatus.RESOLVED
         ),
+        paid_sales_active=_count(
+            db,
+            PaidSalesActivation.activated_at.is_not(None),
+            PaidSalesActivation.suspended_at.is_(None),
+        ),
+        payments_failed=_count(db, Payment.status == PaymentStatus.FAILED),
+        refunds=db.scalar(select(func.count()).select_from(Refund)) or 0,
     )
 
 

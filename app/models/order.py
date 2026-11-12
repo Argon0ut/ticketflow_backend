@@ -2,7 +2,8 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import ColumnElement, ForeignKey, Index, Integer, String, Text, and_, func, or_
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, TimestampMixin, str_enum
@@ -11,8 +12,13 @@ from app.models.user import User
 
 
 class OrderStatus(StrEnum):
+    # Paid checkout: inventory is held until `expires_at`; no tickets exist yet (SRS 4.6).
+    PENDING_PAYMENT = "pending_payment"
     CONFIRMED = "confirmed"
     CANCELLED = "cancelled"
+    # The hold ran out before payment.
+    EXPIRED = "expired"
+    REFUNDED = "refunded"
 
 
 class Order(IdMixin, TimestampMixin, Base):
@@ -31,6 +37,8 @@ class Order(IdMixin, TimestampMixin, Base):
     campaign_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("promo_campaigns.id"), index=True
     )
+    expires_at: Mapped[datetime | None]
+    paid_at: Mapped[datetime | None]
     cancelled_at: Mapped[datetime | None]
     cancelled_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     cancel_reason: Mapped[str | None] = mapped_column(Text)
@@ -40,6 +48,14 @@ class Order(IdMixin, TimestampMixin, Base):
     items: Mapped[list["OrderItem"]] = relationship(back_populates="order")
     tickets: Mapped[list["Ticket"]] = relationship(
         back_populates="order", order_by="Ticket.issued_at"
+    )
+
+
+def order_holds_inventory(now: datetime) -> ColumnElement[bool]:
+    """Orders whose tickets count against inventory: confirmed, or awaiting payment in time."""
+    return or_(
+        Order.status == OrderStatus.CONFIRMED,
+        and_(Order.status == OrderStatus.PENDING_PAYMENT, Order.expires_at > now),
     )
 
 
@@ -53,6 +69,10 @@ class OrderItem(IdMixin, Base):
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[int] = mapped_column(Integer)
     line_total: Mapped[int] = mapped_column(Integer)
+    # [{"name", "email"}] per ticket, kept until the tickets are issued after payment.
+    attendees: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, default=list, server_default="[]"
+    )
 
     order: Mapped[Order] = relationship(back_populates="items")
     ticket_type: Mapped[TicketType] = relationship()

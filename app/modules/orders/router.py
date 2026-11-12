@@ -20,6 +20,7 @@ from app.modules.orders.schemas import (
     OrderPreviewOut,
     TicketOut,
 )
+from app.modules.payments.schemas import RefundIn, SimulatedPaymentIn
 from app.modules.tickets.rendering import qr_svg, tickets_pdf
 
 checkout_router = APIRouter(prefix="/events/{event_id}/orders", tags=["registration"])
@@ -46,6 +47,7 @@ def preview_order(event_id: uuid.UUID, data: OrderIn, user: CurrentUser, db: DB)
 
 @checkout_router.post("", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 def create_order(event_id: uuid.UUID, data: OrderIn, user: CurrentUser, db: DB) -> OrderOut:
+    """Free orders are confirmed at once; paid orders hold their tickets awaiting payment."""
     return service.order_out(db, service.create_order(db, user, event_id, data))
 
 
@@ -79,9 +81,20 @@ def cancel_my_order(
     )
 
 
+@me_router.post("/orders/{order_id}/pay", response_model=OrderOut)
+def pay_my_order(
+    order_id: uuid.UUID, data: SimulatedPaymentIn, user: CurrentUser, db: DB
+) -> OrderOut:
+    """Simulated card payment: no card details, the outcome is chosen. Declines answer 402."""
+    order = service.get_own_order(db, user, order_id)
+    return service.order_out(db, service.pay_order(db, order, data.outcome))
+
+
 @me_router.get("/orders/{order_id}/pdf")
 def my_order_pdf(order_id: uuid.UUID, user: CurrentUser, db: DB) -> Response:
     order = service.get_own_order(db, user, order_id)
+    if not order.tickets:
+        raise conflict("no_tickets", "Tickets are issued once the payment succeeds")
     return _pdf_response(tickets_pdf(order.tickets, str(user.locale)), f"tickets-{order.id}.pdf")
 
 
@@ -160,6 +173,16 @@ def cancel_event_order(
     return service.order_out(
         db, service.cancel_order(db, order, user, data.reason, by_organizer=True)
     )
+
+
+@organizer_router.post("/orders/{order_id}/refund", response_model=OrderOut)
+def refund_event_order(
+    event_id: uuid.UUID, order_id: uuid.UUID, data: RefundIn, user: CurrentUser, db: DB
+) -> OrderOut:
+    """Full refund of a paid order (simulated); its tickets become invalid."""
+    event = get_managed_event(db, event_id, user)
+    order = service.get_event_order(db, event, order_id)
+    return service.order_out(db, service.refund_order(db, order, user, data.reason))
 
 
 def _attendee_query(

@@ -6,6 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 from app.models import OrderStatus, TicketStatus
 from app.modules.campaigns.schemas import PromoOut
 from app.modules.events.schemas import EventSummaryOut
+from app.modules.payments.schemas import OrderPaymentOut, RefundOut
 
 
 class AttendeeIn(BaseModel):
@@ -81,8 +82,14 @@ class OrderOut(BaseModel):
     items: list[OrderLineOut]
     tickets: list[TicketOut]
     created_at: datetime
+    # Paid checkouts: the tickets are held until expires_at, then the order expires.
+    expires_at: datetime | None
+    paid_at: datetime | None
     cancelled_at: datetime | None
     cancel_reason: str | None
+    # Latest payment attempt (simulated) and the refund, if any.
+    payment: OrderPaymentOut | None
+    refund: RefundOut | None
 
 
 class CancelOrderIn(BaseModel):

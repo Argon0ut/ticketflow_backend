@@ -21,6 +21,17 @@ from app.models.order import (
     OrderStatus,
     Ticket,
     TicketStatus,
+    order_holds_inventory,
+)
+from app.models.payment import (
+    PaidSalesActivation,
+    PaidSalesStatus,
+    Payment,
+    PaymentKind,
+    PaymentStatus,
+    PayoutAccount,
+    PlatformSettings,
+    Refund,
 )
 from app.models.support import CaseCategory, CaseKind, CaseStatus, SupportCase, SupportMessage
 from app.models.user import (
@@ -54,8 +65,16 @@ __all__ = [
     "OrderItem",
     "OrderStatus",
     "OrganizerProfile",
+    "PaidSalesActivation",
+    "PaidSalesStatus",
+    "Payment",
+    "PaymentKind",
+    "PaymentStatus",
+    "PayoutAccount",
+    "PlatformSettings",
     "PromoCampaign",
     "PromoRedemption",
+    "Refund",
     "ReportStatus",
     "Role",
     "StaffAssignment",
@@ -68,4 +87,5 @@ __all__ = [
     "User",
     "UserToken",
     "Visibility",
+    "order_holds_inventory",
 ]

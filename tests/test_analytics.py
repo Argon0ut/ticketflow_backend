@@ -26,6 +26,9 @@ def test_event_analytics(client, factory):
         "discounts": 0,
         "refunds": 0,
         "net_revenue": 0,
+        "processing_fees": 0,
+        "estimated_payout": 0,
+        "simulated": True,
     }
     assert sum(p["tickets"] for p in data["sales_over_time"]) == 5
     assert data["by_ticket_type"][0]["sold"] == 5

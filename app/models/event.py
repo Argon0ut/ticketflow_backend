@@ -1,12 +1,16 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base, IdMixin, TimestampMixin, str_enum, utcnow
 from app.models.user import User
+
+if TYPE_CHECKING:
+    from app.models.payment import PaidSalesActivation
 
 
 class EventStatus(StrEnum):
@@ -64,6 +68,8 @@ class Event(IdMixin, TimestampMixin, Base):
     registration_opens_at: Mapped[datetime | None]
     registration_closes_at: Mapped[datetime | None]
     capacity: Mapped[int | None] = mapped_column(Integer)
+    # Shown to attendees before they buy (SRS 4.9).
+    refund_policy: Mapped[str] = mapped_column(Text, default="", server_default="")
     published_at: Mapped[datetime | None]
     cancelled_at: Mapped[datetime | None]
     cancel_reason: Mapped[str | None] = mapped_column(Text)
@@ -75,6 +81,12 @@ class Event(IdMixin, TimestampMixin, Base):
     ticket_types: Mapped[list["TicketType"]] = relationship(
         back_populates="event", order_by="TicketType.sort_order, TicketType.created_at"
     )
+    paid_sales: Mapped["PaidSalesActivation | None"] = relationship(back_populates="event")
+
+    @property
+    def paid_sales_open(self) -> bool:
+        """Paid ticket types can be sold: activated for this event and not suspended."""
+        return self.paid_sales is not None and self.paid_sales.is_active
 
     @property
     def phase(self) -> EventPhase:
@@ -98,7 +110,7 @@ class TicketType(IdMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
-    # Whole tenge. Paid tickets need payments, which are outside the current MVP.
+    # Whole tenge. Paid ticket types are sold only once the event's paid sales are active.
     price: Mapped[int] = mapped_column(Integer, default=0)
     currency: Mapped[str] = mapped_column(String(3), default="KZT")
     quantity: Mapped[int] = mapped_column(Integer)

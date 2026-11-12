@@ -60,6 +60,76 @@ TEMPLATES: dict[str, dict[str, tuple[str, str]]] = {
             "{event} іс-шарасына тіркелуіңіз тоқтатылды, билеттер енді жарамсыз. {reason}",
         ),
     },
+    "payment_failed": {
+        "en": (
+            "Payment declined: {event}",
+            "Your payment of {amount} KZT for {event} was declined. No money was taken and no tickets were issued. Try again before your reservation expires: {link}",
+        ),
+        "ru": (
+            "Платёж отклонён: {event}",
+            "Платёж на сумму {amount} KZT за {event} отклонён. Деньги не списаны, билеты не выпущены. Повторите попытку, пока действует бронь: {link}",
+        ),
+        "kk": (
+            "Төлем қабылданбады: {event}",
+            "{event} үшін {amount} KZT төлеміңіз қабылданбады. Ақша алынған жоқ, билеттер берілген жоқ. Брондау мерзімі біткенше қайталап көріңіз: {link}",
+        ),
+    },
+    "refund_completed": {
+        "en": (
+            "Refund completed: {event}",
+            "We refunded {amount} KZT for your order for {event}. The tickets in this order are no longer valid. {link}",
+        ),
+        "ru": (
+            "Возврат выполнен: {event}",
+            "Мы вернули {amount} KZT за ваш заказ на {event}. Билеты этого заказа больше не действительны. {link}",
+        ),
+        "kk": (
+            "Қайтару орындалды: {event}",
+            "{event} іс-шарасына тапсырысыңыз үшін {amount} KZT қайтарылды. Бұл тапсырыстың билеттері енді жарамсыз. {link}",
+        ),
+    },
+    "paid_sales_activated": {
+        "en": (
+            "Paid sales activated: {event}",
+            "Paid tickets for {event} are now on sale. {link}",
+        ),
+        "ru": (
+            "Платные продажи активированы: {event}",
+            "Платные билеты на {event} теперь в продаже. {link}",
+        ),
+        "kk": (
+            "Ақылы сату іске қосылды: {event}",
+            "{event} іс-шарасының ақылы билеттері енді сатылымда. {link}",
+        ),
+    },
+    "paid_sales_suspended": {
+        "en": (
+            "Paid sales suspended: {event}",
+            "A platform administrator suspended paid ticket sales for {event}. Free tickets stay available. Reason: {reason}",
+        ),
+        "ru": (
+            "Платные продажи приостановлены: {event}",
+            "Администратор платформы приостановил продажу платных билетов на {event}. Бесплатные билеты остаются доступны. Причина: {reason}",
+        ),
+        "kk": (
+            "Ақылы сату тоқтатыла тұрды: {event}",
+            "Платформа әкімшісі {event} іс-шарасының ақылы билеттерін сатуды тоқтата тұрды. Тегін билеттер қолжетімді. Себебі: {reason}",
+        ),
+    },
+    "payout_account_verified": {
+        "en": (
+            "Payout account verified",
+            "Your payout account at {bank} is verified (simulated for the demonstration). You can now activate paid sales for your events. {link}",
+        ),
+        "ru": (
+            "Счёт для выплат подтверждён",
+            "Ваш счёт для выплат в {bank} подтверждён (демонстрационная проверка). Теперь вы можете активировать платные продажи. {link}",
+        ),
+        "kk": (
+            "Төлем шоты расталды",
+            "{bank} банкіндегі төлем шотыңыз расталды (демонстрациялық тексеру). Енді ақылы сатуды іске қоса аласыз. {link}",
+        ),
+    },
     "event_updated": {
         "en": (
             "Event updated: {event}",

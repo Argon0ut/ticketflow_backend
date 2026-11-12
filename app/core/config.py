@@ -49,6 +49,9 @@ class Settings(BaseSettings):
 
     celery_task_always_eager: bool = False
 
+    # How long a paid checkout holds its tickets before they return to sale.
+    checkout_hold_minutes: int = 15
+
     # Login / password-reset attempts per email and IP within the window (needs Redis).
     rate_limit_enabled: bool = True
     rate_limit_attempts: int = 10

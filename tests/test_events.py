@@ -95,15 +95,20 @@ def test_invalid_schedule_and_timezone(client, factory):
     assert bad_tz.json()["error"]["code"] == "validation_error"
 
 
-def test_paid_ticket_types_rejected(client, factory):
+def test_paid_ticket_type_not_on_sale_before_activation(client, factory):
     _, headers = factory.organizer()
-    event = factory.event(headers, publish=False)
+    event = factory.event(headers)
     response = client.post(
         f"/api/v1/organizer/events/{event['id']}/ticket-types",
         json={"name": "VIP", "quantity": 10, "price": 5000},
         headers=headers,
     )
-    assert response.json()["error"]["code"] == "paid_tickets_unavailable"
+    assert response.status_code == 201
+
+    public = client.get(f"/api/v1/events/{event['id']}").json()
+    assert public["paid_sales_open"] is False
+    on_sale = {t["name"]: t["on_sale"] for t in public["ticket_types"]}
+    assert on_sale == {"General": True, "VIP": False}
 
 
 def test_private_event_needs_key(client, factory):

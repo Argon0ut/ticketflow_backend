@@ -21,6 +21,7 @@ from app.models import (
     Ticket,
     TicketType,
     User,
+    order_holds_inventory,
 )
 from app.modules.campaigns.schemas import (
     CampaignIn,
@@ -46,15 +47,15 @@ def _generate_code(db: Session) -> str:
 
 
 def active_redemptions(db: Session, campaign_id: uuid.UUID) -> int:
-    """Redemptions of confirmed orders; cancelling an order frees its redemption."""
+    """Redemptions of orders that hold tickets, including checkouts awaiting payment.
+
+    Cancelling, refunding or abandoning an order frees its redemption."""
     return (
         db.scalar(
             select(func.count())
             .select_from(PromoRedemption)
             .join(Order, Order.id == PromoRedemption.order_id)
-            .where(
-                PromoRedemption.campaign_id == campaign_id, Order.status == OrderStatus.CONFIRMED
-            )
+            .where(PromoRedemption.campaign_id == campaign_id, order_holds_inventory(utcnow()))
         )
         or 0
     )

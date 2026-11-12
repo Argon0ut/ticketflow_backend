@@ -12,12 +12,13 @@ from app.core.db import utcnow
 from app.core.errors import AppError, conflict, forbidden, not_found, unprocessable
 from app.core.security import random_token
 from app.models import (
-    ACTIVE_TICKET_STATUSES,
     Event,
     EventStatus,
     Order,
+    OrderItem,
     OrderStatus,
     OrganizerProfile,
+    PaidSalesStatus,
     StaffAssignment,
     Ticket,
     TicketStatus,
@@ -105,7 +106,12 @@ def get_visible_event(
 # ---------------------------------------------------------------- inventory
 
 
+# Pseudo-status in ticket_counts: units held by unpaid checkouts (SRS 4.6).
+RESERVED = "reserved"
+
+
 def ticket_counts(db: Session, event_id: uuid.UUID) -> dict[uuid.UUID, dict[str, int]]:
+    """Tickets per type and status, plus RESERVED units of checkouts awaiting payment."""
     rows = db.execute(
         select(Ticket.ticket_type_id, Ticket.status, func.count())
         .where(Ticket.event_id == event_id)
@@ -114,22 +120,29 @@ def ticket_counts(db: Session, event_id: uuid.UUID) -> dict[uuid.UUID, dict[str,
     counts: dict[uuid.UUID, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for ticket_type_id, status, count in rows:
         counts[ticket_type_id][str(status)] = count
-    return counts
-
-
-def registered_count(db: Session, event_id: uuid.UUID) -> int:
-    return (
-        db.scalar(
-            select(func.count())
-            .select_from(Ticket)
-            .where(Ticket.event_id == event_id, Ticket.status.in_(ACTIVE_TICKET_STATUSES))
+    # Expired holds stop counting at once, without a cleanup job.
+    held = db.execute(
+        select(OrderItem.ticket_type_id, func.sum(OrderItem.quantity))
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(
+            Order.event_id == event_id,
+            Order.status == OrderStatus.PENDING_PAYMENT,
+            Order.expires_at > utcnow(),
         )
-        or 0
+        .group_by(OrderItem.ticket_type_id)
     )
+    for ticket_type_id, quantity in held:
+        counts[ticket_type_id][RESERVED] = quantity
+    return counts
 
 
 def _issued(counts: dict[str, int]) -> int:
     return counts.get(TicketStatus.VALID, 0) + counts.get(TicketStatus.CHECKED_IN, 0)
+
+
+def taken(counts: dict[str, int]) -> int:
+    """Units no longer available: issued tickets plus checkout holds."""
+    return _issued(counts) + counts.get(RESERVED, 0)
 
 
 def registration_open(event: Event, now: datetime | None = None) -> bool:
@@ -155,7 +168,7 @@ def ticket_type_on_sale(ticket_type: TicketType, now: datetime | None = None) ->
 def _event_room(event: Event, counts: dict[uuid.UUID, dict[str, int]]) -> int | None:
     if event.capacity is None:
         return None
-    return max(event.capacity - sum(_issued(c) for c in counts.values()), 0)
+    return max(event.capacity - sum(taken(c) for c in counts.values()), 0)
 
 
 def organizer_ticket_types(db: Session, event: Event) -> list[TicketTypeOut]:
@@ -164,7 +177,7 @@ def organizer_ticket_types(db: Session, event: Event) -> list[TicketTypeOut]:
     result = []
     for ticket_type in event.ticket_types:
         c = counts.get(ticket_type.id, {})
-        available = max(ticket_type.quantity - _issued(c), 0)
+        available = max(ticket_type.quantity - taken(c), 0)
         if room is not None:
             available = min(available, room)
         result.append(
@@ -175,8 +188,7 @@ def organizer_ticket_types(db: Session, event: Event) -> list[TicketTypeOut]:
                     "is_hidden": ticket_type.is_hidden,
                     "sort_order": ticket_type.sort_order,
                     "available": available,
-                    # Free registration is instant, so nothing sits reserved in a checkout.
-                    "reserved": 0,
+                    "reserved": c.get(RESERVED, 0),
                     "sold": _issued(c),
                     "checked_in": c.get(TicketStatus.CHECKED_IN, 0),
                     "cancelled": c.get(TicketStatus.CANCELLED, 0),
@@ -219,6 +231,7 @@ def _event_fields(event: Event) -> dict[str, Any]:
         "registration_opens_at": event.registration_opens_at,
         "registration_closes_at": event.registration_closes_at,
         "capacity": event.capacity,
+        "refund_policy": event.refund_policy,
         "url": event_url(event),
     }
 
@@ -231,7 +244,7 @@ def public_event_out(db: Session, event: Event) -> PublicEventOut:
     for ticket_type in event.ticket_types:
         if ticket_type.is_hidden:
             continue
-        available = max(ticket_type.quantity - _issued(counts.get(ticket_type.id, {})), 0)
+        available = max(ticket_type.quantity - taken(counts.get(ticket_type.id, {})), 0)
         if room is not None:
             available = min(available, room)
         ticket_types.append(
@@ -239,7 +252,12 @@ def public_event_out(db: Session, event: Event) -> PublicEventOut:
                 **_ticket_type_fields(ticket_type),
                 available=available,
                 sold_out=available == 0,
-                on_sale=is_open and ticket_type_on_sale(ticket_type) and available > 0,
+                on_sale=(
+                    is_open
+                    and ticket_type_on_sale(ticket_type)
+                    and available > 0
+                    and (ticket_type.price == 0 or event.paid_sales_open)
+                ),
             )
         )
     profile = event.organizer.organizer_profile
@@ -250,6 +268,7 @@ def public_event_out(db: Session, event: Event) -> PublicEventOut:
             display_name=profile.display_name if profile else event.organizer.full_name,
         ),
         on_sale=is_open,
+        paid_sales_open=event.paid_sales_open,
         ticket_types=ticket_types,
     )
 
@@ -269,6 +288,9 @@ def organizer_event_out(db: Session, event: Event) -> OrganizerEventOut:
         updated_at=event.updated_at,
         registered=sum(t.sold for t in ticket_types),
         checked_in=sum(t.checked_in for t in ticket_types),
+        paid_sales_status=(
+            event.paid_sales.status if event.paid_sales else PaidSalesStatus.NOT_ACTIVATED
+        ),
         ticket_types=ticket_types,
     )
 
@@ -333,7 +355,7 @@ def update_event(db: Session, event: Event, user: User, data: EventUpdate) -> Ev
         return event
     _validate_schedule(event)
     if "capacity" in changes and event.capacity is not None:
-        if event.capacity < registered_count(db, event.id):
+        if event.capacity < sum(taken(c) for c in ticket_counts(db, event.id).values()):
             raise conflict("capacity_below_registered", "Capacity is below current registrations")
 
     changed = sorted(changes)
@@ -409,20 +431,11 @@ def unpublish_event(db: Session, event: Event, user: User) -> Event:
 
 
 def cancel_event(db: Session, event: Event, user: User, reason: str | None) -> Event:
-    from app.modules.orders.service import cancel_order_records, lock_tickets
+    from app.modules.orders.service import close_event_orders
 
     ensure_editable(event)
     holders = ticket_holders(db, event.id)
-    orders = db.scalars(
-        select(Order)
-        .where(Order.event_id == event.id, Order.status == OrderStatus.CONFIRMED)
-        .order_by(Order.id)
-        .with_for_update(key_share=True)
-        .execution_options(populate_existing=True)
-    ).all()
-    for order in orders:
-        lock_tickets(db, order)
-        cancel_order_records(order, user, "Event cancelled")
+    close_event_orders(db, event, user)
     event.status = EventStatus.CANCELLED
     event.cancelled_at = utcnow()
     event.cancel_reason = reason
@@ -467,6 +480,7 @@ def duplicate_event(db: Session, source: Event, user: User) -> Event:
             "registration_opens_at",
             "registration_closes_at",
             "capacity",
+            "refund_policy",
         )
     }
     event = Event(
@@ -522,14 +536,6 @@ def duplicate_event(db: Session, source: Event, user: User) -> Event:
 # ---------------------------------------------------------------- ticket types
 
 
-def _ensure_free(price: int | None) -> None:
-    # Payments are out of scope for the MVP, so only free tickets can be sold.
-    if price:
-        raise unprocessable(
-            "paid_tickets_unavailable", "Paid tickets are not available yet; set price to 0"
-        )
-
-
 def get_ticket_type(db: Session, event: Event, ticket_type_id: uuid.UUID) -> TicketType:
     ticket_type = db.get(TicketType, ticket_type_id)
     if ticket_type is None or ticket_type.event_id != event.id:
@@ -539,7 +545,6 @@ def get_ticket_type(db: Session, event: Event, ticket_type_id: uuid.UUID) -> Tic
 
 def create_ticket_type(db: Session, event: Event, user: User, data: TicketTypeIn) -> TicketType:
     ensure_editable(event)
-    _ensure_free(data.price)
     ticket_type = TicketType(event_id=event.id, **data.model_dump())
     db.add(ticket_type)
     db.flush()
@@ -562,7 +567,6 @@ def update_ticket_type(
 ) -> TicketType:
     ensure_editable(event)
     values = data.model_dump(exclude_unset=True)
-    _ensure_free(values.get("price"))
     nullable = ("description", "sales_start_at", "sales_end_at")
     changes = {}
     for field, value in values.items():
@@ -577,10 +581,10 @@ def update_ticket_type(
     if start and end and end <= start:
         raise unprocessable("invalid_schedule", "sales_end_at must be after sales_start_at")
     if "quantity" in changes:
-        issued = _issued(ticket_counts(db, event.id).get(ticket_type.id, {}))
-        if ticket_type.quantity < issued:
+        held = taken(ticket_counts(db, event.id).get(ticket_type.id, {}))
+        if ticket_type.quantity < held:
             raise conflict(
-                "quantity_below_sold", f"{issued} tickets of this type are already issued"
+                "quantity_below_sold", f"{held} tickets of this type are issued or reserved"
             )
     audit.record(
         db,

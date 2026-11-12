@@ -6,7 +6,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.core.schemas import Schema
-from app.models import EventCategory, EventPhase, EventStatus, ReportStatus, Visibility
+from app.models import (
+    EventCategory,
+    EventPhase,
+    EventStatus,
+    PaidSalesStatus,
+    ReportStatus,
+    Visibility,
+)
 
 
 def _check_timezone(value: str | None) -> str | None:
@@ -33,6 +40,7 @@ class EventIn(BaseModel):
     registration_opens_at: AwareDatetime | None = None
     registration_closes_at: AwareDatetime | None = None
     capacity: int | None = Field(default=None, ge=1, le=1_000_000)
+    refund_policy: str = Field(default="", max_length=5000)
 
     _tz = field_validator("timezone")(_check_timezone)
 
@@ -51,6 +59,7 @@ class EventUpdate(BaseModel):
     registration_opens_at: AwareDatetime | None = None
     registration_closes_at: AwareDatetime | None = None
     capacity: int | None = Field(default=None, ge=1, le=1_000_000)
+    refund_policy: str | None = Field(default=None, max_length=5000)
 
     _tz = field_validator("timezone")(_check_timezone)
 
@@ -62,7 +71,8 @@ class CancelIn(BaseModel):
 class TicketTypeIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
-    price: int = Field(default=0, ge=0)
+    # Whole tenge. Paid types go on sale once the event's paid sales are activated.
+    price: int = Field(default=0, ge=0, le=10_000_000)
     quantity: int = Field(ge=1, le=1_000_000)
     max_per_order: int = Field(default=10, ge=1, le=50)
     sales_start_at: AwareDatetime | None = None
@@ -80,7 +90,7 @@ class TicketTypeIn(BaseModel):
 class TicketTypeUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
-    price: int | None = Field(default=None, ge=0)
+    price: int | None = Field(default=None, ge=0, le=10_000_000)
     quantity: int | None = Field(default=None, ge=1, le=1_000_000)
     max_per_order: int | None = Field(default=None, ge=1, le=50)
     sales_start_at: AwareDatetime | None = None
@@ -148,6 +158,7 @@ class EventFields(Schema):
     registration_opens_at: datetime | None
     registration_closes_at: datetime | None
     capacity: int | None
+    refund_policy: str
     url: str
 
 
@@ -169,6 +180,7 @@ class EventSummaryOut(Schema):
 class PublicEventOut(EventFields):
     organizer: OrganizerSummary
     on_sale: bool
+    paid_sales_open: bool
     ticket_types: list[PublicTicketTypeOut]
 
 
@@ -184,6 +196,7 @@ class OrganizerEventOut(EventFields):
     updated_at: datetime
     registered: int
     checked_in: int
+    paid_sales_status: PaidSalesStatus
     ticket_types: list[TicketTypeOut]
 
 
