@@ -22,6 +22,7 @@ from app.models.order import (
     Ticket,
     TicketStatus,
     order_holds_inventory,
+    order_status_is,
 )
 from app.models.payment import (
     PaidSalesActivation,
@@ -88,4 +89,5 @@ __all__ = [
     "UserToken",
     "Visibility",
     "order_holds_inventory",
+    "order_status_is",
 ]

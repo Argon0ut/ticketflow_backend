@@ -350,7 +350,8 @@ def resume_paid_sales(db: Session, event: Event, admin: User) -> PaidSalesActiva
 
 
 def _manage_url(event: Event) -> str:
-    return f"{settings.web_base_url}/organizer/events/{event.id}"
+    """The organizer's paid sales tab for this event."""
+    return f"{settings.web_base_url}/organizer/events/{event.id}/paid-sales"
 
 
 # ---------------------------------------------------------------- payout account
@@ -394,7 +395,7 @@ def upsert_payout_account(db: Session, user: User, data: PayoutAccountIn) -> Pay
         user,
         "payout_account_verified",
         bank=data.bank_name,
-        link=f"{settings.web_base_url}/profile",
+        link=f"{settings.web_base_url}/organizer/profile",
     )
     db.commit()
     db.refresh(account)

@@ -32,6 +32,7 @@ from app.models import (
     SupportCase,
     Ticket,
     User,
+    order_status_is,
 )
 from app.modules.auth.schemas import UserOut
 from app.modules.auth.service import revoke_all_sessions, user_out
@@ -419,7 +420,7 @@ def list_orders(
             )
         )
     if order_status:
-        stmt = stmt.where(Order.status == order_status)
+        stmt = stmt.where(order_status_is(order_status, utcnow()))
     orders, total = paginate(
         db, stmt.order_by(Order.created_at.desc()), paging.limit, paging.offset
     )

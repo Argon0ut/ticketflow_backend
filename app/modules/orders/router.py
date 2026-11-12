@@ -9,7 +9,7 @@ from app.core.deps import DB, CurrentUser, Paging
 from app.core.errors import conflict
 from app.core.schemas import Page, paginate
 from app.core.security import ticket_qr_payload
-from app.models import Event, Order, OrderStatus, Ticket, TicketStatus, User
+from app.models import Event, Order, OrderStatus, Ticket, TicketStatus, User, order_status_is
 from app.modules.events.service import get_managed_event
 from app.modules.orders import service
 from app.modules.orders.schemas import (
@@ -152,7 +152,7 @@ def event_orders(
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(or_(User.full_name.ilike(pattern), User.email.ilike(pattern)))
     if order_status:
-        stmt = stmt.where(Order.status == order_status)
+        stmt = stmt.where(order_status_is(order_status, utcnow()))
     orders, total = paginate(
         db, stmt.order_by(Order.created_at.desc()), paging.limit, paging.offset
     )

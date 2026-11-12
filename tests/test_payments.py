@@ -246,6 +246,19 @@ def test_expired_hold_releases_inventory(client, factory):
     assert event.buy(second).status_code == 201
     order = client.get(f"/api/v1/me/orders/{held['id']}", headers=first).json()
     assert order["status"] == "expired"
+
+    # Status filters agree with the status the order reads as, before it is persisted.
+    def filtered(status: str) -> list[str]:
+        response = client.get(
+            f"/api/v1/organizer/events/{event.id}/orders",
+            params={"order_status": status},
+            headers=event.organizer,
+        )
+        return [o["id"] for o in response.json()["items"]]
+
+    assert held["id"] in filtered("expired")
+    assert held["id"] not in filtered("pending_payment")
+
     assert _code(event.pay(first, held["id"])) == "checkout_expired"
     with SessionLocal() as session:
         assert session.get(Order, uuid.UUID(held["id"])).status == OrderStatus.EXPIRED

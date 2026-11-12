@@ -59,6 +59,17 @@ def order_holds_inventory(now: datetime) -> ColumnElement[bool]:
     )
 
 
+def order_status_is(status: OrderStatus, now: datetime) -> ColumnElement[bool]:
+    """Filter by the status an order reads as: an overdue checkout counts as expired."""
+    match status:
+        case OrderStatus.PENDING_PAYMENT:
+            return and_(Order.status == status, Order.expires_at > now)
+        case OrderStatus.EXPIRED:
+            overdue = and_(Order.status == OrderStatus.PENDING_PAYMENT, Order.expires_at <= now)
+            return or_(Order.status == status, overdue)
+    return Order.status == status
+
+
 class OrderItem(IdMixin, Base):
     __tablename__ = "order_items"
 
