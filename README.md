@@ -30,10 +30,13 @@ and check-ins correct when many people act at the same moment.
 **Attendees**
 - Sign up with email, verify the address, sign in, reset a forgotten password.
 - Browse and search public events (by text, category, city, date).
-- Register for free tickets, naming a different attendee per ticket if needed.
+- Register for free tickets or buy paid ones, naming a different attendee per ticket if needed.
+  A paid checkout holds the tickets for 15 minutes; they are issued only after the (simulated)
+  payment succeeds, and a declined payment can be retried.
 - Apply a promo code, or open a Campaign QR link that applies one automatically.
 - Receive a confirmation email with print-ready PDF tickets (Kazakh, Russian or English).
-- View orders and tickets, download PDFs, show the ticket QR code, cancel before the event.
+- View orders and tickets, download PDFs, show the ticket QR code, cancel free registrations
+  before the event, abandon an unpaid checkout, and read the event's refund policy.
 - Open support cases from an event, order or ticket and chat with the organizer.
 
 **Organizers**
@@ -41,10 +44,14 @@ and check-ins correct when many people act at the same moment.
   duplicate events (public, unlisted or private-by-link).
 - Upload a cover image; set capacity and registration windows.
 - Manage ticket types: quantity, sale window, per-order limit, hide without deleting.
-- See attendees and orders, export attendees to CSV, cancel registrations.
+- See attendees and orders, export attendees to CSV, cancel free registrations, refund paid
+  orders in full. Cancelling an event refunds every paid order.
+- Paid events (SRS 3.2): register payout details, then activate paid sales per event through a
+  checklist (paid ticket type, identity and payout verification, terms, activation fee).
 - Assign Event Admins (check-in staff) and decide who may undo check-ins.
 - Run promo campaigns with codes and Campaign QR codes, and see per-campaign results.
-- Analytics: capacity, sold/remaining, sales over time, by ticket type, by campaign, attendance.
+- Analytics: capacity, sold/remaining, sales over time, by ticket type, by campaign, attendance,
+  and revenue: gross sales, discounts, refunds, processing fees and estimated payout.
 - Dashboard of upcoming / active / completed / cancelled events and a read-only activity timeline.
 
 **Event Admins (mobile app)**
@@ -56,10 +63,12 @@ and check-ins correct when many people act at the same moment.
 - Overview counters; search users, events, orders and promo activity.
 - Suspend or reinstate users and events (suspending an event stops registrations).
 - Review reported events, handle escalated and organizer support cases, set user roles.
-- Export events and orders to CSV.
+- Configure the activation fee and processing fee; inspect paid-sales activation records;
+  suspend or resume paid sales; monitor payments, payment failures and refunds.
+- Export events, orders and payments to CSV.
 
-**Everyone:** in-app notifications plus email for registrations, event changes and
-cancellations, support replies and status changes.
+**Everyone:** in-app notifications plus email for registrations, payment failures, refunds,
+paid-sales and payout status, event changes and cancellations, support replies and status changes.
 
 ## Quick start (Docker)
 
@@ -125,6 +134,11 @@ curl -s -X POST $API/staff/events/$EVENT/scan -H "Authorization: Bearer $STAFF" 
   -H 'Content-Type: application/json' -d "{\"qr_payload\":\"$QR\"}"
 ```
 
+The seed also creates **Almaty Jazz Night**, a paid event whose sales are already activated.
+Ordering a paid ticket returns `pending_payment`; then
+`POST /me/orders/{id}/pay` with `{"outcome": "approve"}` (or `"decline"`) completes the
+simulated payment and issues the tickets.
+
 ## Local development
 
 Run the API on your machine and only the infrastructure in Docker. Requires
@@ -154,14 +168,14 @@ uv run alembic upgrade head
 
 ```bash
 docker compose up -d postgres          # tests need a real PostgreSQL
-uv run pytest                          # 83 tests
+uv run pytest                          # 97 tests
 uv run ruff check . && uv run ruff format --check .
 uv run alembic check                   # models and migrations are in sync
 ```
 
 Tests create and reset their own `biletflow_test` database, send email to an in-memory outbox and
-run Celery tasks inline. They include concurrency tests: ten buyers racing for five tickets,
-several devices scanning the same ticket, and a cancellation racing a check-in.
+run Celery tasks inline. They include concurrency tests: ten buyers racing for five free or five
+paid tickets, several devices scanning the same ticket, and a cancellation racing a check-in.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs lint, the migration check and the tests on every
 push and pull request.
@@ -185,6 +199,7 @@ the connection settings inside containers.
 | `EMAIL_BACKEND` | `smtp` | `smtp`, `console` (log only) or `memory` (tests) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_STARTTLS` | Mailpit | Outgoing mail |
 | `STORAGE_BACKEND` | `local` | `local` (served at `/media`) or `s3` with the `S3_*` variables |
+| `CHECKOUT_HOLD_MINUTES` | `15` | How long an unpaid checkout holds its tickets |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_ATTEMPTS`, `RATE_LIMIT_WINDOW_SECONDS` | `true`, `10`, `300` | Login/registration/reset throttling |
 | `PDF_FONT_PATH`, `PDF_FONT_BOLD_PATH` | DejaVu Sans under `/usr/share/fonts/truetype/dejavu/` | Cyrillic-capable font for PDF tickets; see [macOS](#running-on-macos-without-docker) |
 
@@ -201,7 +216,7 @@ app/
                  auth dependencies, audit log, email, file storage, rate limit, CSV export
   models/        SQLAlchemy models (users, events, orders/tickets, campaigns, support, audit…)
   modules/       one package per feature: schemas.py, service.py (logic), router.py (HTTP)
-    auth/  organizers/  events/  orders/  tickets/  campaigns/  staff/
+    auth/  organizers/  events/  orders/  payments/  tickets/  campaigns/  staff/
     support/  notifications/  analytics/  admin/
   workers/       Celery app and tasks (emails, PDF tickets)
 migrations/      Alembic migrations
@@ -218,13 +233,14 @@ requests send `Authorization: Bearer <access_token>`. Errors always look like
 | Area | Routes | SRS |
 | --- | --- | --- |
 | Auth | `/auth/register`, `verify-email`, `login`, `refresh`, `logout`, `me`, `change-password`, `password-reset/*` | 4.1 |
-| Organizer profile | `PUT /me/organizer-profile` (grants the organizer role) | 4.1 |
+| Organizer profile | `PUT /me/organizer-profile` (grants the organizer role), `GET/PUT /me/payout-account` | 4.1 |
 | Public events | `GET /events`, `GET /events/{id}`, `POST /events/{id}/reports` | 4.2 |
 | Organizer events | `/organizer/events` CRUD, `publish`, `unpublish`, `cancel`, `duplicate`, `cover` | 4.2, 4.16 |
 | Ticket types | `/organizer/events/{id}/ticket-types` | 4.3 |
-| Registration | `POST /events/{id}/orders/preview`, `POST /events/{id}/orders` | 4.4 |
+| Registration and checkout | `POST /events/{id}/orders/preview`, `POST /events/{id}/orders`, `POST /me/orders/{id}/pay` | 4.4, 4.6 |
+| Paid sales activation | `GET /organizer/events/{id}/paid-sales`, `POST …/paid-sales/activate` | 3.2, 4.5 |
 | My orders and tickets | `/me/orders`, `/me/tickets`, `…/pdf`, `…/qr.svg`, `…/cancel` | 4.7, 4.9 |
-| Attendees and orders | `/organizer/events/{id}/attendees`, `attendees.csv`, `orders`, `orders/{id}/cancel` | 4.9 |
+| Attendees and orders | `/organizer/events/{id}/attendees`, `attendees.csv`, `orders`, `orders/{id}/cancel`, `orders/{id}/refund` | 4.9 |
 | Event Admins | `/organizer/events/{id}/staff` | 4.8 |
 | Check-in app | `/staff/…` (see [docs/STAFF_API.md](docs/STAFF_API.md)) | 4.8 |
 | Promo campaigns | `/organizer/events/{id}/campaigns` (+ `qr.svg`, `qr.png`), `GET /events/{id}/promo` | 4.14 |
@@ -232,13 +248,21 @@ requests send `Authorization: Bearer <access_token>`. Errors always look like
 | History | `/organizer/events/{id}/history` | 4.16 |
 | Support | `/support/cases`, `/support/cases/{id}`, `/support/cases/{id}/messages` | 4.13 |
 | Notifications | `/notifications`, `/notifications/{id}/read`, `/notifications/read-all` | 4.10 |
-| Platform admin | `/admin/overview`, `users`, `events`, `reports`, `orders`, `campaigns`, `exports/*.csv` | 4.12 |
+| Platform admin | `/admin/overview`, `users`, `events`, `reports`, `orders`, `campaigns`, `settings`, `activations`, `payments`, `refunds`, `events/{id}/paid-sales/suspend`, `resume`, `exports/*.csv` | 4.12 |
 
 ## How it works
 
 - **No overselling.** Registering locks the event and ticket-type rows while it checks stock,
   capacity and promo limits, so simultaneous buyers are handled one at a time. The locks are
   `FOR NO KEY UPDATE`, which never blocks check-ins at the same event.
+- **Checkout holds.** A paid order is created as `pending_payment` with `expires_at`; its units
+  count as reserved until then, so stock is never sold twice. Holds lapse on their own (no cleanup
+  job): an overdue checkout reads as `expired` and cannot be paid. Paying locks the event and the
+  order, and tickets are created only after a successful payment.
+- **Simulated payments.** No card data is collected. The client picks `approve` or `decline`, like
+  a sandbox test card, and every attempt, decline and refund is stored with provider
+  `biletflow_simulation` and returned with `simulated: true`, so it is never shown as a real
+  transaction. Replacing `app/modules/payments/provider.py` is all a provider sandbox would need.
 - **Tamper-resistant tickets.** The QR payload is `BFT1.<ticket_id>.<HMAC signature>`. The digital,
   emailed and printed copies share one ticket ID. Check-in is a conditional `UPDATE … WHERE
   status='valid'`, so a ticket admits exactly once. Cancelling an order locks its tickets, so a
@@ -246,6 +270,7 @@ requests send `Authorization: Bearer <access_token>`. Errors always look like
 - **Campaign QR codes** are blue and encode an event link with an opaque `?c=` token, never a
   price. The server computes every discount, and the scanner rejects campaign links.
 - **Audit log.** Important actions (publishing, cancellations, ticket changes, promo changes,
+  payments, payment failures, refunds, paid-sales activation and suspension, fee changes,
   check-ins and undos, support status changes) are written in the same transaction as the action.
   There is no API to edit or delete them.
 - **Emails** are queued to the Celery worker only after the database commit, and written in the
@@ -259,11 +284,10 @@ requests send `Authorization: Bearer <access_token>`. Errors always look like
 
 ## MVP scope
 
-- **Payments are not implemented** (team decision). Only free tickets can be created; a price above
-  0 returns `paid_tickets_unavailable`. Paid-sales activation, checkout, refunds and payouts are out.
-  Prices, totals, discounts and the `refunded` ticket status stay in the data model so payments can
-  be added later. Note that SRS section 8 lists simulated payments as required, so this needs
-  confirmation with the course staff.
+- **Payments are simulated**, as SRS 3.2 allows: activation fees, ticket payments, refunds and
+  identity/payout verification move no real money. Payouts are shown as an estimate only.
+  Refunds are full refunds; the processing fee is kept, as with real providers.
+- **Per-ticket service fee:** not charged (SRS 3.3 leaves it for a later release).
 - **Attendees need an account** to register (no guest checkout).
 - **Not included (SRS bonus features):** assigned seating, calendar (.ics) export, GA4 analytics,
   offline scanning, support attachments.
