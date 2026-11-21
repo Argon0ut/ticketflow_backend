@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from app.core.config import settings
 from app.core.db import utcnow
 from app.models import Role
 
@@ -260,6 +261,20 @@ def test_cover_upload(client, factory):
         headers=headers,
     )
     assert bad.json()["error"]["code"] == "unsupported_media_type"
+
+
+def test_cover_upload_rejects_oversized_image(client, factory, monkeypatch):
+    monkeypatch.setattr(settings, "max_upload_bytes", 1024)
+    _, headers = factory.organizer()
+    event = factory.event(headers)
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 2048
+    response = client.post(
+        f"/api/v1/organizer/events/{event['id']}/cover",
+        files={"file": ("cover.png", png, "image/png")},
+        headers=headers,
+    )
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "payload_too_large"
 
 
 def test_history_timeline(client, factory):

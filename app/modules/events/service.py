@@ -602,11 +602,15 @@ def update_ticket_type(
 
 def delete_ticket_type(db: Session, event: Event, ticket_type: TicketType, user: User) -> None:
     ensure_editable(event)
+    # Every ticket comes from an order item, and unpaid, expired or cancelled checkouts keep
+    # their order items without tickets, so any order line pins the type.
     in_use = db.scalar(
-        select(func.count()).select_from(Ticket).where(Ticket.ticket_type_id == ticket_type.id)
+        select(func.count())
+        .select_from(OrderItem)
+        .where(OrderItem.ticket_type_id == ticket_type.id)
     )
     if in_use:
-        raise conflict("ticket_type_in_use", "Tickets were issued for this type; hide it instead")
+        raise conflict("ticket_type_in_use", "This type has orders; hide it instead")
     audit.record(
         db,
         action="ticket_type_deleted",
