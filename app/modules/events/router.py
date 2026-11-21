@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, UploadFile, status
 from sqlalchemy import select
 
 from app.core import audit
+from app.core.config import settings
 from app.core.deps import DB, CurrentUser, OptionalUser, OrganizerUser, Paging
 from app.core.errors import AppError, conflict, not_found
 from app.core.schemas import Page, paginate
@@ -153,12 +154,15 @@ def duplicate_event(event_id: uuid.UUID, user: CurrentUser, db: DB) -> Organizer
 
 
 @router.post("/{event_id}/cover", response_model=OrganizerEventOut)
-async def upload_cover(
+def upload_cover(
     event_id: uuid.UUID, file: UploadFile, user: CurrentUser, db: DB
 ) -> OrganizerEventOut:
+    # Sync endpoint: FastAPI runs it in the threadpool, so the blocking DB and S3 calls
+    # do not stall the event loop.
     event = service.get_managed_event(db, event_id, user)
     service.ensure_editable(event)
-    content = await file.read()
+    # One byte past the limit is enough for save_image to reject an oversized upload.
+    content = file.file.read(settings.max_upload_bytes + 1)
     event.cover_image_url = save_image(f"events/{event.id}", content)
     db.commit()
     return service.organizer_event_out(db, event)

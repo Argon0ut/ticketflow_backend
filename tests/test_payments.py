@@ -482,3 +482,13 @@ def test_admin_monitors_payments_and_refunds(client, factory, active):
     assert (overview["payments_failed"], overview["refunds"]) == (1, 1)
     csv = client.get("/api/v1/admin/exports/payments.csv", headers=admin)
     assert csv.text.count("biletflow_simulation") == 3
+
+
+def test_ticket_type_with_unpaid_checkout_cannot_be_deleted(client, factory, active):
+    """A held checkout has order lines but no tickets yet; deleting its type is refused."""
+    _, attendee = factory.user()
+    assert active.buy(attendee).status_code == 201
+    url = f"/api/v1/organizer/events/{active.id}/ticket-types/{active.vip_id}"
+    response = client.delete(url, headers=active.organizer)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ticket_type_in_use"
