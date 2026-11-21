@@ -259,6 +259,19 @@ def test_expired_hold_releases_inventory(client, factory):
     assert held["id"] in filtered("expired")
     assert held["id"] not in filtered("pending_payment")
 
+    # The platform admin order list applies the same rule.
+    _, admin = factory.user("admin", Role.PLATFORM_ADMIN)
+
+    def admin_filtered(status: str) -> list[str]:
+        response = client.get(
+            "/api/v1/admin/orders", params={"order_status": status}, headers=admin
+        )
+        assert response.status_code == 200, response.text
+        return [o["id"] for o in response.json()["items"]]
+
+    assert held["id"] in admin_filtered("expired")
+    assert held["id"] not in admin_filtered("pending_payment")
+
     assert _code(event.pay(first, held["id"])) == "checkout_expired"
     with SessionLocal() as session:
         assert session.get(Order, uuid.UUID(held["id"])).status == OrderStatus.EXPIRED
