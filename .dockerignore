@@ -1,8 +1,25 @@
+# VCS / CI / editors
 .git
+.github
 .idea
+.vscode
+
+# Local environments and secrets
 .venv
 .env
-__pycache__
+.env.*
+
+# Caches and build artifacts
+**/__pycache__
+**/*.py[cod]
 .pytest_cache
 .ruff_cache
+.coverage
+htmlcov
+dist
+build
+
+# Not needed at runtime
+tests
+docs
 media
