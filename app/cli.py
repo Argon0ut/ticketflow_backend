@@ -10,7 +10,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.core.db import SessionLocal, utcnow
-from app.core.security import hash_password
+from app.core.security import hash_password, random_token
 from app.models import (
     Event,
     EventCategory,
@@ -115,6 +115,11 @@ def _seed_paid_concert(db, organizer: User, staff: User) -> None:
             StaffAssignment(event_id=event.id, user_id=staff.id, can_undo_check_in=False),
         ]
     )
+    _activate_paid_sales(db, organizer, event)
+
+
+def _activate_paid_sales(db, organizer: User, event: Event) -> None:
+    """Pay the activation fee (simulated) so the event can sell paid tickets."""
     fee = payments.get_platform_settings(db).activation_fee
     payment = payments.charge(
         db,
@@ -134,6 +139,183 @@ def _seed_paid_concert(db, organizer: User, staff: User) -> None:
             activated_at=now,
         )
     )
+
+
+# Showcase events so the event list looks like a real ticket site: every category, several
+# cities, free and paid. Times are UTC (Almaty is UTC+5). Ticket types: (name, price, quantity).
+SHOWCASE = [
+    (
+        "Steppe Sound Festival",
+        EventCategory.FESTIVAL,
+        "Medeu",
+        "Gornaya St 465",
+        "Almaty",
+        9,
+        10,
+        "Two stages of Kazakh indie, electronic and folk under the mountains.",
+        [("Day pass", 12_000, 800), ("Weekend pass", 20_000, 400)],
+    ),
+    (
+        "Astana Tech Summit 2026",
+        EventCategory.CONFERENCE,
+        "Astana Hub",
+        "Mangilik El Ave 55/23",
+        "Astana",
+        12,
+        4,
+        "Product, AI and fintech talks from Central Asia's fastest-growing teams.",
+        [("Standard", 25_000, 500), ("Startup", 10_000, 150)],
+    ),
+    (
+        "Abai: The Musical",
+        EventCategory.THEATRE,
+        "Astana Opera",
+        "Kunayev St 1",
+        "Astana",
+        6,
+        14,
+        "A new musical about the poet Abai Kunanbayuly, in Kazakh with Russian subtitles.",
+        [("Stalls", 9_000, 300), ("Box", 18_000, 40)],
+    ),
+    (
+        "Almaty City Cup Final",
+        EventCategory.SPORTS,
+        "Central Stadium",
+        "Satpayev St 29/3",
+        "Almaty",
+        4,
+        13,
+        "The season's last match for the city cup.",
+        [("Stand", 3_000, 2_000), ("Fan zone", 2_000, 1_000)],
+    ),
+    (
+        "Python for Data Analysis",
+        EventCategory.EDUCATION,
+        "SDU Campus",
+        "Abylai Khan St 1/1",
+        "Kaskelen",
+        5,
+        5,
+        "A hands-on weekend workshop: pandas, plotting and a real dataset from start to finish.",
+        [("Workshop", 0, 60)],
+    ),
+    (
+        "Nomad Art Biennale",
+        EventCategory.EXHIBITION,
+        "Kasteyev Museum",
+        "Satpayev St 30A",
+        "Almaty",
+        3,
+        5,
+        "Contemporary artists from the five Central Asian states.",
+        [("Entry", 2_500, 600), ("Guided tour", 5_000, 80)],
+    ),
+    (
+        "Altyn Dala: Arena Tour",
+        EventCategory.CONCERT,
+        "Barys Arena",
+        "Turan Ave 57",
+        "Astana",
+        25,
+        14,
+        "A pop arena tour with a full orchestra.",
+        [("Fan zone", 30_000, 3_000), ("Seat", 22_000, 6_000), ("VIP", 60_000, 200)],
+    ),
+    (
+        "Shymkent Founders Meetup",
+        EventCategory.MEETUP,
+        "Shymkent IT Park",
+        "Tauke Khan Ave 5",
+        "Shymkent",
+        8,
+        13,
+        "Founders' stories, pitch feedback and tea.",
+        [("Free entry", 0, 120)],
+    ),
+    (
+        "Almaty Marathon",
+        EventCategory.SPORTS,
+        "Republic Square",
+        "Satpayev St",
+        "Almaty",
+        30,
+        2,
+        "10 km, half and full marathon through the city centre.",
+        [("10 km", 8_000, 3_000), ("Half marathon", 12_000, 2_000)],
+    ),
+    (
+        "Stand-up Night in Karaganda",
+        EventCategory.OTHER,
+        "Old Town Bar",
+        "Bukhar Zhyrau Ave 47",
+        "Karaganda",
+        2,
+        15,
+        "Six comedians, one microphone, Russian and Kazakh sets.",
+        [("Seat", 4_000, 120)],
+    ),
+    (
+        "Kazakh Folk Ensemble Sazgen",
+        EventCategory.CONCERT,
+        "Zhambyl Philharmonic",
+        "Tole Bi St 30",
+        "Almaty",
+        11,
+        14,
+        "Dombra, kobyz and throat singing.",
+        [("Standard", 5_000, 400)],
+    ),
+    (
+        "Design Systems Meetup",
+        EventCategory.MEETUP,
+        "Smart Point",
+        "Dostyk Ave 136",
+        "Almaty",
+        16,
+        13,
+        "How three local teams built and keep their design systems.",
+        [("General admission", 0, 80)],
+    ),
+]
+
+
+def _seed_showcase(db, organizer: User, staff: User) -> None:
+    for title, category, venue, address, city, days, hour, description, types in SHOWCASE:
+        if db.scalar(select(Event).where(Event.title == title)) is not None:
+            continue
+        starts = _upcoming(days, hour)
+        event = Event(
+            organizer_id=organizer.id,
+            title=title,
+            description=description,
+            category=category,
+            venue_name=venue,
+            venue_address=address,
+            venue_city=city,
+            starts_at=starts,
+            ends_at=starts + timedelta(hours=4),
+            timezone="Asia/Almaty",
+            access_key=random_token(16),
+            status=EventStatus.PUBLISHED,
+            published_at=utcnow(),
+            capacity=sum(quantity for _, _, quantity in types),
+        )
+        db.add(event)
+        db.flush()
+        db.add_all(
+            [
+                *(
+                    TicketType(
+                        event_id=event.id, name=name, price=price, quantity=quantity, sort_order=i
+                    )
+                    for i, (name, price, quantity) in enumerate(types)
+                ),
+                StaffAssignment(event_id=event.id, user_id=organizer.id, can_undo_check_in=True),
+                StaffAssignment(event_id=event.id, user_id=staff.id, can_undo_check_in=False),
+            ]
+        )
+        if any(price > 0 for _, price, _ in types):
+            _activate_paid_sales(db, organizer, event)
 
 
 def seed() -> None:
@@ -167,6 +349,7 @@ def seed() -> None:
             )
         _seed_free_meetup(db, organizer, staff)
         _seed_paid_concert(db, organizer, staff)
+        _seed_showcase(db, organizer, staff)
         db.commit()
     print(f"Seeded demo accounts (password: {password}):")
     for email in ("admin", "organizer", "staff", "attendee"):
