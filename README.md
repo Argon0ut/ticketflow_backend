@@ -168,7 +168,7 @@ uv run alembic upgrade head
 
 ```bash
 docker compose up -d postgres          # tests need a real PostgreSQL
-uv run pytest                          # 97 tests
+uv run pytest                          # 99 tests
 uv run ruff check . && uv run ruff format --check .
 uv run alembic check                   # models and migrations are in sync
 ```
