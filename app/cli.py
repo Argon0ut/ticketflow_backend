@@ -2,6 +2,7 @@
 
 python -m app.cli create-admin EMAIL PASSWORD "Full Name"
 python -m app.cli seed            # demo data for local development
+python -m app.cli last-qr         # newest paid ticket's QR payload, for manual check-in
 """
 
 import argparse
@@ -10,17 +11,19 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.core.db import SessionLocal, utcnow
-from app.core.security import hash_password, random_token
+from app.core.security import hash_password, random_token, ticket_qr_payload
 from app.models import (
     Event,
     EventCategory,
     EventStatus,
+    Order,
     OrganizerProfile,
     PaidSalesActivation,
     PaymentKind,
     PayoutAccount,
     Role,
     StaffAssignment,
+    Ticket,
     TicketType,
     User,
 )
@@ -356,6 +359,15 @@ def seed() -> None:
         print(f"  {email}@biletflow.kz")
 
 
+def last_qr() -> None:
+    """Print the newest paid ticket's QR payload; emulators have no camera, so staff type it in."""
+    with SessionLocal() as db:
+        ticket = db.scalars(
+            select(Ticket).join(Order).order_by(Order.paid_at.desc().nulls_last())
+        ).first()
+    print(ticket_qr_payload(ticket.id) if ticket else "No tickets yet")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -364,9 +376,12 @@ def main() -> None:
     admin.add_argument("password")
     admin.add_argument("full_name")
     commands.add_parser("seed", help="load demo data")
+    commands.add_parser("last-qr", help="print the newest paid ticket's QR payload")
     args = parser.parse_args()
     if args.command == "create-admin":
         create_admin(args.email, args.password, args.full_name)
+    elif args.command == "last-qr":
+        last_qr()
     else:
         seed()
 

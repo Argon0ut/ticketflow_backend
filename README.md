@@ -89,7 +89,11 @@ The API container runs database migrations on start. After `seed` you have demo 
 | `staff@biletflow.kz` | Event Admin for that event (cannot undo check-ins) |
 | `attendee@biletflow.kz` | Attendee |
 
-All passwords are `password123`.
+All passwords are `password123`. The seed also adds 12 showcase events (every category, five
+cities, free and paid), so the event list looks full. Seeding again changes nothing.
+
+Emulators have no camera. To check a ticket in by hand, print the newest paid ticket's QR payload
+and type it into the check-in app: `docker compose exec api python -m app.cli last-qr`.
 
 | Service | Address |
 | --- | --- |
