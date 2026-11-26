@@ -4,19 +4,25 @@
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
 .coverage
+.coverage.*
 htmlcov/
 dist/
 build/
 
 # IDE
 .idea/
+.vscode/
 
-# Environment variables
+# Environment variables (keep the template)
 .env
+.env.*
+!.env.example
 
 # Local uploads
 media/
